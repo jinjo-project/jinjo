@@ -1,0 +1,80 @@
+# jinjo
+
+A Jinja-like template engine for code and text generation, with
+
+- **composable includes**: override blocks of an included template, no `extends` needed
+- **explicit scopes**: values can deliberately leave loops and includes
+- **one extension API**: every built-in tag is written against it, so your own tags are first-class
+- **template variants**: resolve templates through a chain such as `prod -> default`
+
+> **Status:** early design prototype (0.0.x). Syntax and API will change.
+> jinjo is an independent project inspired by [Jinja](https://jinja.palletsprojects.com/).
+> It is not a fork of Jinja and not affiliated with the Pallets project.
+
+## A taste
+
+```jinja
+{% for case in cases %}
+{% set last_case = case.name -> export %}
+{% include "test_function" %}
+{% block body %}
+assert run({{ case.input }}) == {{ case.expected }}  # {{ loop.index }}/{{ loop.length }}
+{% endblock %}
+{% endinclude %}
+{% endfor %}
+# last case: {{ last_case }}
+{% include "footer" ! %}
+```
+
+## Syntax overview
+
+| Construct | Meaning |
+|---|---|
+| `{{ expr }}`, `{{ x \| upper }}` | output, filters as in Jinja |
+| `{% if %}…{% elif %}…{% else %}…{% endif %}` | condition (creates no scope) |
+| `{% for x in xs %}…{% else %}…{% endfor %}` | loop with `loop.index`, `loop.first`, `loop.last`, `loop.length`, `loop.parent` |
+| `{% set x = v %}` | local variable |
+| `{% set x = v -> parent %}` | also visible one scope up (after the loop, in the includer) |
+| `{% set x = v -> export %}` | visible in all enclosing scopes |
+| `{% include "t" %}{% block b %}…{% endblock %}{% endinclude %}` | include, overriding blocks of `t` |
+| `{% include "t" ! %}` | `!` closes any body tag inline: include without overrides |
+| `{% block b %}default{% endblock %}`, `{% block b ! %}` | overridable section (empty with `!`) |
+| `{# comment #}`, `{%- … -%}` | comment, whitespace control |
+
+A statement alone on its line leaves no empty line behind (like Jinja's
+`trim_blocks` + `lstrip_blocks`). Undefined variables raise an error; use
+`| default(...)`.
+
+## Writing a tag
+
+```python
+from jinjo import BUILTIN_TAGS, Environment, tag
+
+
+@tag("indent", args="width:expr", body=True)
+def indent(node, ctx):
+    pad = " " * ctx.eval(node.args.width)
+    lines = ctx.render(node.body).splitlines(keepends=True)
+    return "".join(pad + line if line.strip() else line for line in lines)
+
+
+env = Environment(store, tags=[*BUILTIN_TAGS, indent])
+```
+
+The parser reads the argument grammar (`name:ident`, `name:expr`, `'literal'`,
+optional parts in `[...]`) and reports errors with template name and line.
+
+## Development
+
+```bash
+uv sync
+uv run pytest
+uv run python examples/pytest_module.py
+```
+
+Design decisions and open questions: [docs/design.md](docs/design.md).
+
+## License
+
+[Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution.
+The name "jinjo" is not licensed for use by derived products.
