@@ -72,9 +72,9 @@ uv run pytest
 uv run python examples/pytest_module.py
 ```
 
-Design decisions and open questions: [docs/design.md](docs/design.md).
+Design decisions and open questions: [docs/design.md](https://github.com/jinjo-project/jinjo/blob/main/docs/design.md).
 
 ## License
 
-[Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution.
+[Apache License 2.0](https://github.com/jinjo-project/jinjo/blob/main/LICENSE). See [NOTICE](https://github.com/jinjo-project/jinjo/blob/main/NOTICE) for attribution.
 The name "jinjo" is not licensed for use by derived products.
