@@ -1,6 +1,13 @@
 import pytest
 
-from jinjo import ChoiceLoader, DictLoader, Environment, FunctionLoader, TemplateError, tag
+from jinjo import (
+    ChoiceLoader,
+    DictLoader,
+    Environment,
+    FunctionLoader,
+    TemplateError,
+    tag,
+)
 
 BOX = "[{% block head %}H{% endblock %}|{% block body %}B{% endblock %}]"
 

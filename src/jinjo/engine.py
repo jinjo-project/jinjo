@@ -383,6 +383,7 @@ _BIN = {
     ast.Div: op.truediv,
     ast.FloorDiv: op.floordiv,
     ast.Mod: op.mod,
+    ast.Pow: op.pow,
 }
 _CMP = {
     ast.Eq: op.eq,
@@ -423,6 +424,10 @@ def _ev(n: ast.AST, ctx: Context) -> Any:
             return not _ev(n.operand, ctx)
         case ast.UnaryOp(op=ast.USub()):
             return -_ev(n.operand, ctx)
+        case ast.UnaryOp(op=ast.UAdd()):
+            return +_ev(n.operand, ctx)
+        case ast.Slice():
+            return slice(*(None if x is None else _ev(x, ctx) for x in (n.lower, n.upper, n.step)))
         case ast.BoolOp(op=ast.And()):
             v = True
             for x in n.values:
@@ -544,6 +549,27 @@ class ChoiceLoader:
             if (source := loader.load(name)) is not None:
                 return source
         return None
+
+
+class JinjaLoader:
+    """Use an existing jinja2 loader with jinjo, e.g. a custom one you already have.
+
+    Needs Jinja2. The loader gets a plain jinja2.Environment unless you pass one.
+    """
+
+    def __init__(self, loader: Any, environment: Any = None):
+        self.loader, self.environment = loader, environment
+
+    def load(self, name: str) -> Source | None:
+        import jinja2
+
+        if self.environment is None:
+            self.environment = jinja2.Environment()
+        try:
+            text, filename, _uptodate = self.loader.get_source(self.environment, name)
+        except jinja2.TemplateNotFound:
+            return None
+        return Source(text, filename or name)
 
 
 class Template:

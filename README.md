@@ -47,16 +47,37 @@ A statement alone on its line leaves no empty line behind (like Jinja's
 
 ## Loading templates
 
+jinjo does not decide where templates come from: a loader is anything with
+`load(name) -> Source | None`, and the name is passed through unchanged (also for
+nested includes), so names like `master:test_module` or `client-3.5.2:test_module`
+mean whatever your loader makes of them.
+
 ```python
-from jinjo import ChoiceLoader, DictLoader, Environment, FileSystemLoader, FunctionLoader
+from jinjo import ChoiceLoader, Environment, FileSystemLoader, FunctionLoader, JinjaLoader
 
 env = Environment(FileSystemLoader("templates"))
 env = Environment(FunctionLoader(lambda name: db.fetch_template(name)))  # str or None
 env = Environment(ChoiceLoader(FileSystemLoader("templates/prod"), FileSystemLoader("templates")))
+env = Environment(JinjaLoader(my_existing_jinja_loader))  # reuse any jinja2 loader as it is
 ```
 
 The loader is asked on every `get_template` (so changes in a DB show up), parsing
 is cached per source text, and within one render each name is loaded only once.
+
+## Converting Jinja templates
+
+```bash
+pip install 'jinjo[convert]'
+jinjo convert templates/ --out converted/ --trim-blocks --keep-trailing-newline
+```
+
+The converter keeps your template text and only changes what differs in jinjo
+(e.g. `{% include "x" %}` becomes `{% include "x" ! %}`). It reports everything
+jinjo cannot handle yet, per file with line numbers, plus a summary by kind:
+run it over a template collection to see what is missing. Only templates without
+errors are written. Pass `--trim-blocks` / `--keep-trailing-newline` if your
+Jinja environment used these options, so whitespace differences are judged
+correctly.
 
 ## Writing a tag
 
@@ -80,7 +101,7 @@ optional parts in `[...]`) and reports errors with template name and line.
 ## Development
 
 ```bash
-uv sync
+uv sync --all-extras
 uv run pytest
 uv run python examples/pytest_module.py
 ```

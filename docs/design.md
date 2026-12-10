@@ -26,6 +26,9 @@ Pain points with Jinja in code/test generation tools:
 | `if` | Creates no scope | Matches expectations; `for`, `include`, `block` do create one |
 | Undefined | Error (use `\| default`) | Silent empty output is dangerous in generated code |
 | Expressions | Python syntax, own restricted evaluator; `x \| f` are filters | Free parser; no private attributes, only whitelisted functions |
+| Loading | Only a `Loader` protocol (`load(name) -> Source \| None`) + basic loaders + `JinjaLoader` adapter | Where templates come from (variants, versions, DB) is the user's business; existing Jinja loaders keep working |
+| Final newline | Kept (Jinja drops it unless `keep_trailing_newline`) | Generated files should end with a newline |
+| Converter | Rewrite the source text, analyse with Jinja's parser, validate with jinjo | Formatting and comments survive, diffs stay small, the report doubles as a roadmap |
 | Strict first | Start strict, loosen later | Loosening is backwards compatible, tightening is not |
 
 ## Open questions
@@ -36,9 +39,8 @@ Pain points with Jinja in code/test generation tools:
    at the block's position?
 3. **Argument grammar:** tuple targets (`for k, v in …`), `include … with {...} only`.
 4. **Error hint** for a missing `endinclude`: suggest `{% include "x" ! %}`.
-5. **Template store:** `(name, version, variant)`, pinned versions, backends (files, git, DB),
-   record which template versions produced an output.
+5. **Provenance:** record which templates (origin) produced an output.
 6. **Macros / reusable fragments** and their scope rules.
-7. **Converter** Jinja → jinjo, with a report of constructs it cannot translate safely;
-   differential tests (render with Jinja and jinjo, compare).
+7. **Converter gaps:** what the report on real template collections ranks highest
+   (likely `extends`, macros, tests like `is defined`, `for a, b in …`).
 8. **Sandboxing** for templates edited by many people (from a DB).

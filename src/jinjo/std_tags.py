@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -105,11 +106,80 @@ def default(value, fallback=""):
 default.accepts_undefined = True  # type: ignore[attr-defined]
 
 BUILTIN_TAGS = [set_, if_, for_, include, block]
+
+
+def _indent(value, width=4, first=False, blank=False):
+    """Like Jinja's indent filter."""
+    pad = " " * width if isinstance(width, int) else str(width)
+    lines = str(value).splitlines(keepends=True)
+    out = []
+    for i, line in enumerate(lines):
+        if (i == 0 and not first) or (not blank and not line.strip()):
+            out.append(line)
+        else:
+            out.append(pad + line)
+    return "".join(out)
+
+
+def _sort(value, reverse=False, attribute=None):
+    if attribute is None:
+        return sorted(value, reverse=reverse)
+    return sorted(
+        value,
+        key=lambda x: x[attribute] if isinstance(x, dict) else getattr(x, attribute),
+        reverse=reverse,
+    )
+
+
+def _unique(value):
+    seen, out = set(), []
+    for item in value:
+        if item not in seen:
+            seen.add(item)
+            out.append(item)
+    return out
+
+
 BUILTIN_FILTERS: dict[str, Callable[..., Any]] = {
-    "upper": str.upper,
-    "lower": str.lower,
+    # strings
+    "upper": lambda v: str(v).upper(),
+    "lower": lambda v: str(v).lower(),
+    "title": lambda v: str(v).title(),
+    "capitalize": lambda v: str(v).capitalize(),
+    "trim": lambda v, chars=None: str(v).strip(chars),
+    "replace": lambda v, old, new, count=-1: str(v).replace(old, new, count),
+    "indent": _indent,
+    "format": lambda v, *args, **kw: str(v) % (kw or args),
+    "string": str,
+    "tojson": lambda v, indent=None: json.dumps(v, indent=indent),
+    # numbers
+    "int": lambda v, default=0: _convert(int, v, default),
+    "float": lambda v, default=0.0: _convert(float, v, default),
+    "abs": abs,
+    "round": lambda v, precision=0, method="common": round(v, precision),
+    # sequences
     "length": len,
+    "count": len,
+    "first": lambda v: next(iter(v)),
+    "last": lambda v: list(v)[-1],
+    "list": list,
     "join": lambda v, sep="": sep.join(map(str, v)),
+    "reverse": lambda v: v[::-1] if isinstance(v, str) else list(reversed(list(v))),
+    "sort": _sort,
+    "unique": _unique,
+    "min": min,
+    "max": max,
+    "sum": sum,
     "items": lambda d: list(d.items()),
+    "dictsort": lambda d: sorted(d.items()),
+    # undefined handling
     "default": default,
+    "d": default,
 }
+
+
+def _convert(type_, value, fallback):
+    try:
+        return type_(value)
+    except (TypeError, ValueError):
+        return fallback

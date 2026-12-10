@@ -105,6 +105,11 @@ name = "jinjo"
 version = "0.0.1"
 source = { editable = "." }
 
+[package.optional-dependencies]
+convert = [
+    { name = "jinja2" },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "jinja2" },
@@ -114,6 +119,8 @@ dev = [
 ]
 
 [package.metadata]
+requires-dist = [{ name = "jinja2", marker = "extra == 'convert'", specifier = ">=3.1" }]
+provides-extras = ["convert"]
 
 [package.metadata.requires-dev]
 dev = [
