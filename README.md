@@ -52,8 +52,8 @@ By default templates come from the file system:
 ```python
 from jinjo import Environment
 
-env = Environment()               # relative to the current directory
-env = Environment("templates")    # relative to ./templates
+env = Environment()  # relative to the current directory
+env = Environment("templates")  # relative to ./templates
 env.get_template("tests/module.j2").render(cases=cases)
 ```
 
@@ -65,16 +65,18 @@ relative to the loader's root, as in Jinja. A loader is anything with
 ```python
 from jinjo import ChoiceLoader, FileSystemLoader, FunctionLoader, JinjaLoader, TemplateNotFound
 
-env = Environment(JinjaLoader(my_existing_jinja_loader))      # reuse any jinja2 loader
+env = Environment(JinjaLoader(my_existing_jinja_loader))  # reuse any jinja2 loader
 env = Environment(FunctionLoader(lambda name: db.fetch(name)))  # str or None
+
 
 def client_loader(name):
     if not name.startswith("client-"):
-        return None                      # not mine: ask the next loader
+        return None  # not mine: ask the next loader
     text = db.fetch(name)
     if text is None:
-        raise TemplateNotFound(name)     # mine, but missing: stop here
+        raise TemplateNotFound(name)  # mine, but missing: stop here
     return text
+
 
 # chain of responsibility: each loader checks whether it is responsible
 env = Environment(ChoiceLoader(FunctionLoader(client_loader), FileSystemLoader("templates")))
