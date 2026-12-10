@@ -1,6 +1,6 @@
 [project]
 name = "jinjo"
-version = "0.0.1"
+version = "0.0.2"
 description = "A Jinja-like template engine with composable includes, explicit scopes and an easy extension API"
 readme = "README.md"
 license = "Apache-2.0"
