@@ -16,6 +16,11 @@ classifiers = [
     "Topic :: Software Development :: Code Generators",
 ]
 
+[project.urls]
+Homepage = "https://github.com/jinjo-project/jinjo"
+Repository = "https://github.com/jinjo-project/jinjo"
+Issues = "https://github.com/jinjo-project/jinjo/issues"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
