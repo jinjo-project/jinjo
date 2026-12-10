@@ -5,7 +5,7 @@ A Jinja-like template engine for code and text generation, with
 - **composable includes**: override blocks of an included template, no `extends` needed
 - **explicit scopes**: values can deliberately leave loops and includes
 - **one extension API**: every built-in tag is written against it, so your own tags are first-class
-- **template variants**: resolve templates through a chain such as `prod -> default`
+- **pluggable loading**: a loader is anything with `load(name)`: files, a dict, a DB query, a chain of variants
 
 > **Status:** early design prototype (0.0.x). Syntax and API will change.
 > jinjo is an independent project inspired by [Jinja](https://jinja.palletsprojects.com/).
@@ -45,6 +45,19 @@ A statement alone on its line leaves no empty line behind (like Jinja's
 `trim_blocks` + `lstrip_blocks`). Undefined variables raise an error; use
 `| default(...)`.
 
+## Loading templates
+
+```python
+from jinjo import ChoiceLoader, DictLoader, Environment, FileSystemLoader, FunctionLoader
+
+env = Environment(FileSystemLoader("templates"))
+env = Environment(FunctionLoader(lambda name: db.fetch_template(name)))  # str or None
+env = Environment(ChoiceLoader(FileSystemLoader("templates/prod"), FileSystemLoader("templates")))
+```
+
+The loader is asked on every `get_template` (so changes in a DB show up), parsing
+is cached per source text, and within one render each name is loaded only once.
+
 ## Writing a tag
 
 ```python
@@ -58,7 +71,7 @@ def indent(node, ctx):
     return "".join(pad + line if line.strip() else line for line in lines)
 
 
-env = Environment(store, tags=[*BUILTIN_TAGS, indent])
+env = Environment(loader, tags=[*BUILTIN_TAGS, indent])
 ```
 
 The parser reads the argument grammar (`name:ident`, `name:expr`, `'literal'`,

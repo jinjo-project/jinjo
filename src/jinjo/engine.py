@@ -10,7 +10,7 @@ Core ideas
   * Scope is a public API (child scopes, assign with local/parent/export),
     not hidden compiler magic.
   * Any tag with a body can be closed inline with '!': {% include "x" ! %}.
-  * Template loading goes through a store with a variant chain (e.g. prod -> default).
+  * Templates come from a Loader: anything with load(name) -> Source | None.
 """
 
 from __future__ import annotations
@@ -21,7 +21,8 @@ import re
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from pathlib import Path
+from typing import Any, Protocol
 
 
 # ---------------------------------------------------------------- errors
@@ -326,6 +327,7 @@ class Context:
     def __init__(self, env: Environment, scope: Scope, template_name: str):
         self.env, self.scope, self.template_name = env, scope, template_name
         self.blocks: dict = {}
+        self._loaded: dict[str, Template] = {}
 
     def eval(self, expr: Expr) -> Any:
         return expr.evaluate(self)
@@ -369,7 +371,9 @@ class Context:
                 setattr(self, k, v)
 
     def load(self, name: str) -> Template:
-        return self.env.get_template(name)
+        if name not in self._loaded:
+            self._loaded[name] = self.env.get_template(name)
+        return self._loaded[name]
 
 
 _BIN = {
@@ -486,20 +490,60 @@ def _filter(left: ast.AST, right: ast.AST, ctx: Context) -> Any:
 
 
 # ---------------------------------------------------------------- store + environment
-class DictStore:
-    """Templates per variant: {"default": {...}, "prod": {...}}. Stand-in for files/git/DB."""
+@dataclass(frozen=True)
+class Source:
+    text: str
+    origin: str  # shown in error messages; also the parse-cache key together with the text
 
-    def __init__(self, templates: dict[str, dict[str, str]]):
-        self.templates = templates
 
-    def get(self, name: str, variants: tuple[str, ...]) -> tuple[str, str]:
-        for v in variants:
-            src = self.templates.get(v, {}).get(name)
-            if src is not None:
-                return src, f"{v}:{name}"
-        raise TemplateError(
-            f"template '{name}' not found (searched variants: {', '.join(variants)})"
-        )
+class Loader(Protocol):
+    """Anything that can fetch a template by name. Return None if it is not found here."""
+
+    def load(self, name: str) -> Source | None: ...
+
+
+class DictLoader:
+    def __init__(self, templates: dict[str, str], prefix: str = ""):
+        self.templates, self.prefix = templates, prefix
+
+    def load(self, name: str) -> Source | None:
+        text = self.templates.get(name)
+        return None if text is None else Source(text, self.prefix + name)
+
+
+class FileSystemLoader:
+    def __init__(self, root: str | Path, encoding: str = "utf-8"):
+        self.root, self.encoding = Path(root).resolve(), encoding
+
+    def load(self, name: str) -> Source | None:
+        path = (self.root / name).resolve()
+        if not path.is_relative_to(self.root) or not path.is_file():
+            return None
+        return Source(path.read_text(self.encoding), str(path))
+
+
+class FunctionLoader:
+    """Wraps any function name -> text (or Source, or None): a DB query, an HTTP call, ..."""
+
+    def __init__(self, fn: Callable[[str], str | Source | None]):
+        self.fn = fn
+
+    def load(self, name: str) -> Source | None:
+        result = self.fn(name)
+        return Source(result, name) if isinstance(result, str) else result
+
+
+class ChoiceLoader:
+    """Asks several loaders in order, e.g. a 'prod' variant first, then the defaults."""
+
+    def __init__(self, *loaders: Loader):
+        self.loaders = loaders
+
+    def load(self, name: str) -> Source | None:
+        for loader in self.loaders:
+            if (source := loader.load(name)) is not None:
+                return source
+        return None
 
 
 class Template:
@@ -518,26 +562,26 @@ class Template:
 class Environment:
     def __init__(
         self,
-        store,
+        loader: Loader | None = None,
         tags=None,
         filters=None,
         functions=None,
         globals=None,
-        variants: tuple[str, ...] = ("default",),
     ):
         """tags/filters: None = the built-ins. To extend them, pass e.g.
         tags=[*BUILTIN_TAGS, my_tag]."""
         from .std_tags import BUILTIN_FILTERS, BUILTIN_TAGS  # std_tags imports this module
 
-        self.store, self.variants = store, variants
+        self.loader = loader
         self.tags: dict[str, TagSpec] = {
             t.name: t for t in (BUILTIN_TAGS if tags is None else tags)
         }
         self.filters = dict(BUILTIN_FILTERS if filters is None else filters)
         self.functions = dict(functions or {})
-        self.globals = dict(globals or {})
+        # true/false/none as in Jinja (True/False/None work as well)
+        self.globals = {"true": True, "false": False, "none": None, **(globals or {})}
         self._grammars: dict[str, re.Pattern] = {}
-        self._cache: dict[str, Template] = {}
+        self._cache: dict[Source, Template] = {}
 
     def _grammar(self, spec: str) -> re.Pattern:
         if spec not in self._grammars:
@@ -545,10 +589,14 @@ class Environment:
         return self._grammars[spec]
 
     def get_template(self, name: str) -> Template:
-        src, origin = self.store.get(name, self.variants)
-        if origin not in self._cache:
-            self._cache[origin] = self.from_string(src, origin)
-        return self._cache[origin]
+        """Asks the loader every time (templates may change, e.g. in a DB); parsing is
+        cached per (origin, text). Within one render each name is loaded only once."""
+        source = self.loader.load(name) if self.loader else None
+        if source is None:
+            raise TemplateError(f"template '{name}' not found")
+        if source not in self._cache:
+            self._cache[source] = self.from_string(source.text, source.origin)
+        return self._cache[source]
 
     def from_string(self, source: str, name: str = "<string>") -> Template:
         return Template(self, Parser(self, source, name).parse(), name)

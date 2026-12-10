@@ -1,12 +1,12 @@
 import pytest
 
-from jinjo import DictStore, Environment, TemplateError, tag
+from jinjo import ChoiceLoader, DictLoader, Environment, FunctionLoader, TemplateError, tag
 
 BOX = "[{% block head %}H{% endblock %}|{% block body %}B{% endblock %}]"
 
 
 def render(templates, main="main", **vars):
-    return Environment(DictStore({"default": templates})).get_template(main).render(**vars)
+    return Environment(DictLoader(templates)).get_template(main).render(**vars)
 
 
 def render_error(templates, **vars) -> str:
@@ -97,13 +97,35 @@ def test_self_closing_block_is_overridable():
     assert render({"main": src, "l": layout}) == "aXb"
 
 
-# ---------------------------------------------------------------- variants
-def test_variant_chain_falls_back():
-    store = DictStore(
-        {"default": {"main": "{% include 'f' ! %}", "f": "default"}, "prod": {"f": "prod"}}
-    )
-    assert Environment(store).get_template("main").render() == "default"
-    assert Environment(store, variants=("prod", "default")).get_template("main").render() == "prod"
+# ---------------------------------------------------------------- loaders
+def test_choice_loader_as_variant_chain():
+    default = DictLoader({"main": "{% include 'f' ! %}", "f": "default"}, prefix="default:")
+    prod = DictLoader({"f": "prod"}, prefix="prod:")
+    assert Environment(default).get_template("main").render() == "default"
+    assert Environment(ChoiceLoader(prod, default)).get_template("main").render() == "prod"
+
+
+def test_function_loader_is_called_once_per_name_and_render():
+    calls = []
+
+    def fetch(name):
+        calls.append(name)
+        return {"main": "{% for i in [1,2,3] %}{% include 'row' ! %}{% endfor %}", "row": "r"}.get(
+            name
+        )
+
+    env = Environment(FunctionLoader(fetch))
+    assert env.get_template("main").render() == "rrr"
+    assert calls == ["main", "row"]
+
+
+def test_template_not_found():
+    with pytest.raises(TemplateError, match="template 'nope' not found"):
+        Environment(DictLoader({})).get_template("nope")
+
+
+def test_jinja_literals():
+    assert render({"main": "{{ true }}{{ false }}{{ none | default('-') }}"}) == "TrueFalse-"
 
 
 # ---------------------------------------------------------------- extensions
@@ -115,7 +137,7 @@ def test_custom_tag():
     from jinjo import BUILTIN_TAGS
 
     env = Environment(
-        DictStore({"default": {"main": "{% shout %}hi {{ x }}{% endshout %}"}}),
+        DictLoader({"main": "{% shout %}hi {{ x }}{% endshout %}"}),
         tags=[*BUILTIN_TAGS, shout],
     )
     assert env.get_template("main").render(x="you") == "HI YOU!"

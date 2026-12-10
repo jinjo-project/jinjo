@@ -1,6 +1,6 @@
 """Demo: generating a pytest module - the Jinja pain points, solved with the sketch."""
 
-from jinjo import BUILTIN_TAGS, DictStore, Environment, tag
+from jinjo import BUILTIN_TAGS, ChoiceLoader, DictLoader, Environment, tag
 
 
 # A user extension: 5 lines, same API as the built-ins.
@@ -11,10 +11,9 @@ def indent(node, ctx):
     return "".join(pad + line if line.strip() else line for line in lines)
 
 
-store = DictStore(
+default = DictLoader(
     {
-        "default": {
-            "test_module": """\
+        "test_module": """\
 {# generated test module #}
 import pytest
 
@@ -31,7 +30,7 @@ assert result == {{ case.expected }}  # case {{ loop.index }}/{{ loop.length }}
 # last case (exported out of the loop): {{ last_case }}
 {% include "footer" ! %}
 """,
-            "test_function": """\
+        "test_function": """\
 def test_{{ case.name }}():
 {% indent 4 %}
 {% block setup %}
@@ -42,12 +41,13 @@ pass
 {% endblock %}
 {% endindent %}
 """,
-            "footer": "# footer (default): {{ cases | length }} cases, last: {{ last_case }}\n",
-        },
-        "prod": {
-            "footer": "# footer (PROD variant): {{ cases | length }} cases\n",
-        },
-    }
+        "footer": "# footer (default): {{ cases | length }} cases, last: {{ last_case }}\n",
+    },
+    prefix="default:",
+)
+# a variant only overrides what differs; anything else falls back to the defaults
+prod = DictLoader(
+    {"footer": "# footer (PROD variant): {{ cases | length }} cases\n"}, prefix="prod:"
 )
 
 cases = [
@@ -56,7 +56,7 @@ cases = [
 ]
 tags = [*BUILTIN_TAGS, indent]
 
-for variants in [("default",), ("prod", "default")]:
-    env = Environment(store, tags=tags, variants=variants)
-    print(f"===== variants: {' -> '.join(variants)} =====")
+for label, loader in [("default", default), ("prod -> default", ChoiceLoader(prod, default))]:
+    env = Environment(loader, tags=tags)
+    print(f"===== {label} =====")
     print(env.get_template("test_module").render(cases=cases))
