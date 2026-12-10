@@ -123,6 +123,7 @@ optional parts in `[...]`) and reports errors with template name and line.
 
 ```bash
 uv sync --all-extras
+git config core.hooksPath .githooks   # once: run the CI checks before every commit
 uv run pytest
 uv run python examples/pytest_module.py
 ```

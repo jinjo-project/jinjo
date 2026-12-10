@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Runs the same checks as CI before every commit.
+# Enable once per clone:  git config core.hooksPath .githooks
+# Skip in an emergency:   git commit --no-verify
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+run() {
+    echo "pre-commit: $*"
+    "$@" || { echo "pre-commit: '$*' failed, commit aborted" >&2; exit 1; }
+}
+
+run uv run --quiet ruff format --check .
+run uv run --quiet ruff check .
+run uv run --quiet mypy src
+run uv run --quiet pytest -q
