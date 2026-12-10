@@ -6,6 +6,7 @@ from jinjo import (
     Environment,
     FunctionLoader,
     TemplateError,
+    TemplateNotFound,
     tag,
 )
 
@@ -124,6 +125,38 @@ def test_function_loader_is_called_once_per_name_and_render():
     env = Environment(FunctionLoader(fetch))
     assert env.get_template("main").render() == "rrr"
     assert calls == ["main", "row"]
+
+
+def test_default_loader_is_the_filesystem(tmp_path, monkeypatch):
+    (tmp_path / "templates").mkdir()
+    (tmp_path / "templates" / "a.j2").write_text("{% include 'b.j2' ! %}a")
+    (tmp_path / "templates" / "b.j2").write_text("b")
+    (tmp_path / "root.j2").write_text("{% include 'templates/b.j2' ! %}!")
+    monkeypatch.chdir(tmp_path)
+    # names are relative to the loader's root (as in Jinja), not to the including template
+    assert Environment().get_template("root.j2").render() == "b!"
+    assert Environment("templates").get_template("a.j2").render() == "ba"
+    with pytest.raises(TemplateNotFound):
+        Environment("templates").get_template("../outside.j2")
+
+
+def test_chain_of_responsibility():
+    """Each loader decides: not mine (None) or mine but missing (TemplateNotFound: stop)."""
+
+    def client_templates(name):
+        if not name.startswith("client-3.5.2:"):
+            return None  # not responsible
+        templates = {"client-3.5.2:footer": "client footer"}
+        if name not in templates:
+            raise TemplateNotFound(name, "not in client 3.5.2")  # responsible, but missing
+        return templates[name]
+
+    master = DictLoader({"footer": "master footer", "client-3.5.2:header": "WRONG"})
+    env = Environment(ChoiceLoader(FunctionLoader(client_templates), master))
+    assert env.get_template("client-3.5.2:footer").render() == "client footer"
+    assert env.get_template("footer").render() == "master footer"
+    with pytest.raises(TemplateNotFound, match=r"not in client 3\.5\.2"):
+        env.get_template("client-3.5.2:header")  # must not fall through to master
 
 
 def test_template_not_found():

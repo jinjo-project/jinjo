@@ -39,6 +39,12 @@ class UndefinedError(TemplateError):
     pass
 
 
+class TemplateNotFound(TemplateError):
+    def __init__(self, name: str, detail: str = ""):
+        super().__init__(f"template '{name}' not found" + (f" ({detail})" if detail else ""))
+        self.name = name
+
+
 class _Undefined:
     def __repr__(self):
         return "UNDEFINED"
@@ -502,7 +508,12 @@ class Source:
 
 
 class Loader(Protocol):
-    """Anything that can fetch a template by name. Return None if it is not found here."""
+    """Anything that can fetch a template by name.
+
+    Return a Source if you have it, None if the name is not yours (in a ChoiceLoader
+    the next loader is asked), or raise TemplateNotFound if the name is yours but the
+    template does not exist (the search stops there).
+    """
 
     def load(self, name: str) -> Source | None: ...
 
@@ -539,7 +550,11 @@ class FunctionLoader:
 
 
 class ChoiceLoader:
-    """Asks several loaders in order, e.g. a 'prod' variant first, then the defaults."""
+    """Chain of responsibility: asks each loader in order, the first Source wins.
+
+    A loader that returns None is not responsible; one that raises TemplateNotFound
+    is responsible and stops the search.
+    """
 
     def __init__(self, *loaders: Loader):
         self.loaders = loaders
@@ -588,17 +603,23 @@ class Template:
 class Environment:
     def __init__(
         self,
-        loader: Loader | None = None,
+        loader: Loader | str | Path | None = None,
         tags=None,
         filters=None,
         functions=None,
         globals=None,
     ):
-        """tags/filters: None = the built-ins. To extend them, pass e.g.
+        """loader: a Loader, or a directory (str/Path) for a FileSystemLoader.
+        Default: FileSystemLoader on the current working directory.
+        tags/filters: None = the built-ins. To extend them, pass e.g.
         tags=[*BUILTIN_TAGS, my_tag]."""
         from .std_tags import BUILTIN_FILTERS, BUILTIN_TAGS  # std_tags imports this module
 
-        self.loader = loader
+        if loader is None:
+            loader = FileSystemLoader(Path.cwd())
+        elif isinstance(loader, (str, Path)):
+            loader = FileSystemLoader(loader)
+        self.loader: Loader = loader
         self.tags: dict[str, TagSpec] = {
             t.name: t for t in (BUILTIN_TAGS if tags is None else tags)
         }
@@ -617,9 +638,9 @@ class Environment:
     def get_template(self, name: str) -> Template:
         """Asks the loader every time (templates may change, e.g. in a DB); parsing is
         cached per (origin, text). Within one render each name is loaded only once."""
-        source = self.loader.load(name) if self.loader else None
+        source = self.loader.load(name)
         if source is None:
-            raise TemplateError(f"template '{name}' not found")
+            raise TemplateNotFound(name)
         if source not in self._cache:
             self._cache[source] = self.from_string(source.text, source.origin)
         return self._cache[source]

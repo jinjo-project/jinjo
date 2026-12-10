@@ -47,18 +47,37 @@ A statement alone on its line leaves no empty line behind (like Jinja's
 
 ## Loading templates
 
-jinjo does not decide where templates come from: a loader is anything with
-`load(name) -> Source | None`, and the name is passed through unchanged (also for
-nested includes), so names like `master:test_module` or `client-3.5.2:test_module`
-mean whatever your loader makes of them.
+By default templates come from the file system:
 
 ```python
-from jinjo import ChoiceLoader, Environment, FileSystemLoader, FunctionLoader, JinjaLoader
+from jinjo import Environment
 
-env = Environment(FileSystemLoader("templates"))
-env = Environment(FunctionLoader(lambda name: db.fetch_template(name)))  # str or None
-env = Environment(ChoiceLoader(FileSystemLoader("templates/prod"), FileSystemLoader("templates")))
-env = Environment(JinjaLoader(my_existing_jinja_loader))  # reuse any jinja2 loader as it is
+env = Environment()               # relative to the current directory
+env = Environment("templates")    # relative to ./templates
+env.get_template("tests/module.j2").render(cases=cases)
+```
+
+Names are passed to the loader unchanged (also for nested includes) and are
+relative to the loader's root, as in Jinja. A loader is anything with
+`load(name) -> Source | None`, so names like `master:test_module` or
+`client-3.5.2:test_module` mean whatever your loader makes of them:
+
+```python
+from jinjo import ChoiceLoader, FileSystemLoader, FunctionLoader, JinjaLoader, TemplateNotFound
+
+env = Environment(JinjaLoader(my_existing_jinja_loader))      # reuse any jinja2 loader
+env = Environment(FunctionLoader(lambda name: db.fetch(name)))  # str or None
+
+def client_loader(name):
+    if not name.startswith("client-"):
+        return None                      # not mine: ask the next loader
+    text = db.fetch(name)
+    if text is None:
+        raise TemplateNotFound(name)     # mine, but missing: stop here
+    return text
+
+# chain of responsibility: each loader checks whether it is responsible
+env = Environment(ChoiceLoader(FunctionLoader(client_loader), FileSystemLoader("templates")))
 ```
 
 The loader is asked on every `get_template` (so changes in a DB show up), parsing
